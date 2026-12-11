@@ -245,7 +245,7 @@ details.inrow summary{display:none}details.inrow:not([open]){display:none}detail
     </div>
     <div class="blk" data-blk="row">
     <div class="pair" id="actRow">
-      <button class="btn" id="likeAll" data-tip="11/25부터 달린 댓글에 하트 (태그 댓글 포함, 내 댓글·답글은 제외)">
+      <button class="btn" id="likeAll" data-tip="최근 3일 동안 달린 댓글에 하트 (태그 댓글 포함, 내 댓글·답글은 제외)">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="#FF5A6E" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C1 8.6 3 5 6.6 5c2 0 3.4 1.1 4.2 2.4h2.4C14 6.1 15.4 5 17.4 5 21 5 23 8.6 21.6 11.8 19.5 16.4 12 21 12 21z"/></svg>일괄 하트</button>
       <button class="btn" id="copyAsk" data-tip="답 안 단 댓글을 내 말투 설명이랑 같이 클로드로 보내">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6C3CE0" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg>클로드 전송</button>
@@ -801,7 +801,9 @@ $('noTag').checked = store.get('noTag', true);
 $('autoLike').checked = store.get('autoLike', true);
 $('noTag').addEventListener('change', () => { store.set('noTag', $('noTag').checked); if (state.me) render(); });
 $('autoLike').addEventListener('change', () => store.set('autoLike', $('autoLike').checked));
-const likeSince = new Date('2026-11-25T00:00:00+09:00').getTime();
+const likeFloor = new Date('2026-11-25T00:00:00+09:00').getTime();
+const LIKE_DAYS = 3; // 일괄 하트는 최근 3일 댓글만 (옛날 댓글은 이미 눌렀을 가능성이 커서 뺌)
+const likeSince = () => Math.max(likeFloor, Date.now() - LIKE_DAYS * 864e5);
 let noLike = new Set(store.get('noLike', [])); // 일괄 하트에서 뺀 댓글
 let likeCand = [];
 function updLikeQ() {
@@ -814,9 +816,9 @@ $('likeAll').addEventListener('click', () => {
   if (!state.me) { flash('먼저 불러오기를 해줘'); return; }
   if (likeRunning) return;
   const f = $('filterVid').value;
-  likeCand = state.comments.filter(c => (!f || c.mediaId === f) && !isMine(c.username) && !liked.has(c.id) && !noLike.has(c.id) && new Date(c.timestamp).getTime() >= likeSince)
+  likeCand = state.comments.filter(c => (!f || c.mediaId === f) && !isMine(c.username) && !liked.has(c.id) && !noLike.has(c.id) && new Date(c.timestamp).getTime() >= likeSince())
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-  if (!likeCand.length) { $('likeConfirm').classList.add('hide'); flash('하트 누를 댓글이 없어. 이미 다 눌렀어!'); return; }
+  if (!likeCand.length) { $('likeConfirm').classList.add('hide'); flash('최근 3일 댓글은 하트 다 눌렀어!'); return; }
   $('likeListBox').innerHTML = likeCand.map(c => `<div class="lrow" data-id="${esc(c.id)}"><button class="lrm" type="button" aria-label="목록에서 제거">제거</button><label><input type="checkbox" checked data-id="${esc(c.id)}"><span><b>@${esc(c.username)}</b> ${esc(short(c.text, 60))}<small>${fmtDate(c.timestamp)} · ${esc(titleOf(mediaById(c.mediaId), 22))}</small></span></label></div>`).join('');
   updLikeQ();
   $('likeConfirm').classList.remove('hide');
