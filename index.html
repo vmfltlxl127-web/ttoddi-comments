@@ -127,6 +127,7 @@ body.typing .bulkbar{display:none}
 .seg{background:#E6E1F3;border-radius:14px;padding:4px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-bottom:10px}
 .seg3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .seg button{height:38px;border:0;border-radius:11px;background:transparent;color:var(--sub);font-size:14px;font-weight:600;cursor:pointer}
+#inboxSeg{grid-template-columns:repeat(3,minmax(0,1fr))}
 .seg button.on{background:var(--card);color:var(--ink);font-weight:800}
 .pills{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .pills button{border:0;border-radius:999px;padding:7px 13px;background:var(--card);color:var(--sub);font-size:13px;cursor:pointer;min-height:34px}
@@ -278,7 +279,7 @@ details.inrow summary{display:none}details.inrow:not([open]){display:none}detail
       <label for="tpl">빠른 답글 문구 · 한 줄에 하나</label>
       <textarea id="tpl" style="min-height:130px"></textarea>
     </div>
-    <div class="seg" id="inboxSeg" role="tablist"><button type="button" data-mode="wait" class="on">답 대기 <span id="segWaitN"></span></button><button type="button" data-mode="all">전체 댓글</button></div>
+    <div class="seg" id="inboxSeg" role="tablist"><button type="button" data-mode="wait" class="on">답 대기 <span id="segWaitN"></span></button><button type="button" data-mode="tag" data-tip="@다른사람 태그한 댓글 중 아직 답 안 단 것">태그 <span id="segTagN"></span></button><button type="button" data-mode="all">전체 댓글</button></div>
     <div class="bulkbar hide" id="bulkBar"><button type="button" id="bulkSend">쓴 답글 0개 한번에 전송</button></div>
     <div id="list"></div>
   </section>
@@ -587,7 +588,9 @@ const myName = () => (state.me?.username || '').toLowerCase();
 const isMine = u => (u || '').toLowerCase() === myName();
 let replied = new Set(store.get('replied', []));
 const isTag = c => { const t = (c.text || '').trim(); return /^@[\w.]+/.test(t) && !t.toLowerCase().startsWith('@' + myName()); };
-const pending = () => state.comments.filter(c => (c.text || '').trim() && !isMine(c.username) && !c.replies.some(r => isMine(r.username)) && !skipped.has(c.id) && !replied.has(c.id) && !($('noTag').checked && isTag(c)));
+const notAnswered = c => (c.text || '').trim() && !isMine(c.username) && !c.replies.some(r => isMine(r.username)) && !skipped.has(c.id) && !replied.has(c.id);
+const pending = () => state.comments.filter(c => notAnswered(c) && !($('noTag').checked && isTag(c)));
+const pendingTag = () => state.comments.filter(c => notAnswered(c) && isTag(c)); // 태그 탭: 답 안 단 태그 댓글
 const mediaById = id => state.media.find(m => m.id === id);
 const agoC = s => { const m = Math.floor((Date.now() - new Date(s)) / 60000); if (m < 1) return '방금'; if (m < 60) return `${m}분 전`; const h = Math.floor(m / 60); if (h < 24) return `${h}시간 전`; const d = Math.floor(h / 24); return d < 7 ? `${d}일 전` : fmtDate(s); };
 const fmtDate = s => { const d = new Date(s); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -644,12 +647,13 @@ function renderList() {
   if (!state.me) return;
   document.querySelectorAll('#inboxSeg [data-mode]').forEach(x => x.classList.toggle('on', x.dataset.mode === inboxMode));
   const f = $('filterVid').value;
-  const pend = pending(), pendSet = new Set(pend);
-  let list = inboxMode === 'wait' ? pend : state.comments.filter(c => !isMine(c.username));
+  const pend = pending(), tagPend = pendingTag();
+  const pendSet = new Set(inboxMode === 'tag' ? tagPend : pend);
+  let list = inboxMode === 'wait' ? pend : inboxMode === 'tag' ? tagPend : state.comments.filter(c => !isMine(c.username));
   list = list.filter(c => !f || c.mediaId === f);
   list.sort((a, b) => $('sort').value === 'new' ? b.timestamp.localeCompare(a.timestamp) : a.timestamp.localeCompare(b.timestamp));
   if (inboxMode === 'all') list = list.slice(0, 200);
-  $('pendCount').textContent = pend.length; $('segWaitN').textContent = pend.length;
+  $('pendCount').textContent = pend.length; $('segWaitN').textContent = pend.length; $('segTagN').textContent = tagPend.length;
   try { // 내 계정 오늘 숫자 (통계와 같은 계산)
     const t = dayStats([dayStart(Date.now())], state.media.map(m => m.id))[0], sg = v => v == null ? '-' : (v > 0 ? '+' : '') + num(v);
     heroVals = { '오늘좋아요': sg(t.like), '팔로워': lastFollowers != null ? num(lastFollowers) : '-', '팔로워증감': t.fol != null ? sg(t.fol) : '', '답대기': num(pend.length) };
@@ -675,7 +679,7 @@ function renderList() {
       <div class="chips hide" data-role="more">${quick.map(t => `<button type="button" class="chip sm" data-act="quick" data-t="${esc(t)}">${esc(t)}</button>`).join('')}<button type="button" class="chip ghost small" data-act="tpl">✎ 문구 편집</button><button type="button" class="chip ghost small" data-thread="${esc(c.mediaId)}" data-focus="${esc(c.id)}">💬 영상 댓글</button></div>
       <div class="rbox"><textarea placeholder="답글 쓰기…" aria-label="답글">${esc(drafts[c.id] || '')}</textarea><button type="button" data-act="send">전송</button></div>
       <p class="msg" data-role="msg"></p></article></div>`;
-  }).join('') || `<div class="empty"><svg class="blob-big" aria-hidden="true"><use href="#kbLogo"/></svg><p>${inboxMode === 'wait' ? '답 안 단 댓글이 없어. 다 했다!' : '댓글이 없어'}</p></div>`;
+  }).join('') || `<div class="empty"><svg class="blob-big" aria-hidden="true"><use href="#kbLogo"/></svg><p>${inboxMode === 'wait' ? '답 안 단 댓글이 없어. 다 했다!' : inboxMode === 'tag' ? '답 안 단 태그 댓글이 없어!' : '댓글이 없어'}</p></div>`;
   try { updBulk(); } catch (e) {}
 }
 { // 답 대기 카드: 왼쪽으로 밀면 '제거'
