@@ -224,6 +224,21 @@ details.inrow summary{display:none}details.inrow:not([open]){display:none}detail
 .chipEd .vars{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 10px}.chipEd .vars button{border:0;background:var(--pl);color:var(--p);border-radius:999px;padding:3px 9px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
 .chipEd .pos{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--bg);border-radius:12px;padding:3px}.chipEd .pos button{border:0;border-radius:9px;background:transparent;padding:7px 0;font:inherit;font-size:12px;font-weight:700;color:var(--sub);cursor:pointer}.chipEd .pos button.on{background:var(--card);color:var(--ink)}
 .chipEd small{color:var(--sub)}
+
+/* 선택해서 지우기 */
+.selRow{display:flex;justify-content:flex-end;margin:-2px 2px 8px}
+.selRow button{border:0;background:transparent;color:var(--sub);font:inherit;font-size:13px;font-weight:700;padding:4px 6px;cursor:pointer}
+.ck{display:none}
+body.selecting .ck{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--sub);margin:-2px 0 8px;cursor:pointer}
+.ck input{width:22px;height:22px;accent-color:var(--p);margin:0}
+body.selecting #list .cmt.wait .chips,body.selecting #list .cmt.wait .rbox,body.selecting #list .cmt.wait .msg{display:none}
+body.selecting #list .cmt.wait.picked{box-shadow:inset 0 0 0 2px var(--p)}
+body.selecting .bulkbar,body.selecting .selRow{display:none}
+.selbar{position:fixed;left:14px;right:14px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:7;max-width:560px;margin:0 auto;background:var(--ink);color:#fff;border-radius:18px;padding:8px;display:flex;align-items:center;gap:6px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.selbar.hide{display:none}
+.selbar span{flex:1;text-align:center;font-weight:800;font-size:14px}
+.selbar button{border:0;border-radius:12px;background:#3A3646;color:#fff;font:inherit;font-weight:800;font-size:13.5px;padding:11px 12px;cursor:pointer}
+.selbar button.del{background:#FF5A6E}.selbar button:disabled{opacity:.4}
 </style>
 </head>
 <body>
@@ -280,6 +295,9 @@ details.inrow summary{display:none}details.inrow:not([open]){display:none}detail
       <textarea id="tpl" style="min-height:130px"></textarea>
     </div>
     <div class="seg" id="inboxSeg" role="tablist"><button type="button" data-mode="wait" class="on">답 대기 <span id="segWaitN"></span></button><button type="button" data-mode="tag" data-tip="@다른사람 태그한 댓글 중 아직 답 안 단 것">태그 <span id="segTagN"></span></button><button type="button" data-mode="all">전체 댓글</button></div>
+    <div class="selRow" id="selRow"><button type="button" id="selStart">☑ 선택해서 지우기</button></div>
+    <div class="selbar hide" id="selBar"><button type="button" id="selAll">전체 선택</button><span id="selN">0개</span><button type="button" id="selDel" class="del" disabled>목록에서 제거</button><button type="button" id="selCancel">취소</button></div>
+    <div class="selbar hide" id="undoBar"><span id="undoTxt"></span><button type="button" id="undoBtn" class="del">되돌리기</button></div>
     <div class="bulkbar hide" id="bulkBar"><button type="button" id="bulkSend">쓴 답글 0개 한번에 전송</button></div>
     <div id="list"></div>
   </section>
@@ -449,6 +467,8 @@ const STYLE_GUIDE = `[또띠(keysbrown_) 답글 말투]
 - 부럽다/권력 댓글엔 능청 드립("느껴지는가 권력이!!!"), 질문엔 진짜 정보를 친절히 + 이모지
 - 짧게 1~2문장`;
 let skipped = new Set(store.get('skipped', []));
+let selecting = false, selIds = new Set(), lastRemoved = [], undoT;
+
 // 쓰던 답글: 앱을 닫아도 남게 기기에 저장
 let drafts = store.get('drafts', {});
 let draftT = null;
@@ -653,6 +673,7 @@ function renderList() {
   list = list.filter(c => !f || c.mediaId === f);
   list.sort((a, b) => $('sort').value === 'new' ? b.timestamp.localeCompare(a.timestamp) : a.timestamp.localeCompare(b.timestamp));
   if (inboxMode === 'all') list = list.slice(0, 200);
+  $('selRow').style.display = inboxMode === 'all' ? 'none' : ''; if (inboxMode === 'all' && selecting) endSel();
   $('pendCount').textContent = pend.length; $('segWaitN').textContent = pend.length; $('segTagN').textContent = tagPend.length;
   try { // 내 계정 오늘 숫자 (통계와 같은 계산)
     const t = dayStats([dayStart(Date.now())], state.media.map(m => m.id))[0], sg = v => v == null ? '-' : (v > 0 ? '+' : '') + num(v);
@@ -674,7 +695,7 @@ function renderList() {
     const sug = [...new Set([...(em ? [em[0]] : []), ...base4])];
     c._sug = { list: sug };
     const quick = tpls();
-    return `<div class="swrap" data-id="${esc(c.id)}"><button type="button" class="crm" data-act="skip">제거</button><article class="cmt wait" data-id="${esc(c.id)}">${head}
+    return `<div class="swrap" data-id="${esc(c.id)}"><button type="button" class="crm" data-act="skip">제거</button><article class="cmt wait${selIds.has(c.id) ? ' picked' : ''}" data-id="${esc(c.id)}"><label class="ck"><input type="checkbox" data-sel="${esc(c.id)}"${selIds.has(c.id) ? ' checked' : ''}>선택</label>${head}
       <div class="chips">${sug.map((t, i) => `<button type="button" class="chip hot emo" data-act="sug" data-i="${i}" data-t="${esc(t)}">${esc(t)}</button>`).join('')}<button type="button" class="chip sm" data-act="more">더보기</button></div>
       <div class="chips hide" data-role="more">${quick.map(t => `<button type="button" class="chip sm" data-act="quick" data-t="${esc(t)}">${esc(t)}</button>`).join('')}<button type="button" class="chip ghost small" data-act="tpl">✎ 문구 편집</button><button type="button" class="chip ghost small" data-thread="${esc(c.mediaId)}" data-focus="${esc(c.id)}">💬 영상 댓글</button></div>
       <div class="rbox"><textarea placeholder="답글 쓰기…" aria-label="답글">${esc(drafts[c.id] || '')}</textarea><button type="button" data-act="send">전송</button></div>
@@ -1301,6 +1322,36 @@ $('lyOpen').addEventListener('click', () => { lyEditing = true; go('home'); appl
 $('lyDone').addEventListener('click', () => { lyEditing = false; ly.chips = ly.chips.filter(x => x.trim()); saveLy(); flash('배치 저장했어'); });
 $('lyReset').addEventListener('click', () => { ly = JSON.parse(JSON.stringify(LY_DEF)); saveLy(); });
 applyLayout();
+
+
+// ---------- 선택해서 목록에서 지우기 (인스타 댓글은 안 지움, 앱 목록에서만 빼기) ----------
+const visWaitIds = () => [...document.querySelectorAll('#list .cmt.wait')].map(x => x.dataset.id);
+function updSel() {
+  const vis = visWaitIds(); selIds = new Set([...selIds].filter(id => vis.includes(id)));
+  $('selN').textContent = `${selIds.size}개 선택`; $('selDel').disabled = !selIds.size;
+  $('selAll').textContent = vis.length && selIds.size === vis.length ? '전체 해제' : '전체 선택';
+  document.querySelectorAll('#list .cmt.wait').forEach(x => { const on = selIds.has(x.dataset.id); x.classList.toggle('picked', on); const i = x.querySelector('[data-sel]'); if (i) i.checked = on; });
+}
+function startSel() { selecting = true; selIds = new Set(); document.body.classList.add('selecting'); $('selBar').classList.remove('hide'); $('undoBar').classList.add('hide'); document.querySelectorAll('.swrap.open').forEach(w => w.classList.remove('open')); updSel(); }
+function endSel() { selecting = false; selIds = new Set(); document.body.classList.remove('selecting'); $('selBar').classList.add('hide'); updSel(); }
+$('selStart').addEventListener('click', startSel);
+$('selCancel').addEventListener('click', endSel);
+$('selAll').addEventListener('click', () => { const vis = visWaitIds(); selIds = selIds.size === vis.length ? new Set() : new Set(vis); updSel(); });
+$('list').addEventListener('click', e => {
+  if (!selecting) return;
+  const card = e.target.closest('.cmt.wait'); if (!card) return;
+  if (e.target.closest('a')) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const id = card.dataset.id; selIds.has(id) ? selIds.delete(id) : selIds.add(id); updSel();
+}, true);
+$('selDel').addEventListener('click', () => {
+  if (!selIds.size) return;
+  lastRemoved = [...selIds]; lastRemoved.forEach(id => skipped.add(id)); store.set('skipped', [...skipped]);
+  const n = lastRemoved.length; endSel(); render();
+  $('undoTxt').textContent = `${n}개 목록에서 뺐어`; $('undoBar').classList.remove('hide');
+  clearTimeout(undoT); undoT = setTimeout(() => $('undoBar').classList.add('hide'), 7000);
+});
+$('undoBtn').addEventListener('click', () => { lastRemoved.forEach(id => skipped.delete(id)); store.set('skipped', [...skipped]); lastRemoved = []; $('undoBar').classList.add('hide'); render(); flash('되돌렸어'); });
 
 // ---------- 탭 ----------
 function go(v) {
