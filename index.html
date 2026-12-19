@@ -476,7 +476,9 @@ const saveDrafts = () => { clearTimeout(draftT); draftT = setTimeout(() => { for
 
 $('token').value = store.get('token', '');
 $('igid').value = store.get('igid', '') || $('igid').value;
-$('remember').checked = !!store.get('token', '');
+$('remember').checked = store.get('remember', true);
+$('remember').addEventListener('change', () => { store.set('remember', $('remember').checked); if (!$('remember').checked) store.del('token'); });
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
 $('tpl').value = store.get('tpl', DEFAULT_TPL).join('\n');
 $('tpl').addEventListener('change', () => { store.set('tpl', tpls()); renderList(); });
 const tpls = () => $('tpl').value.split('\n').map(s => s.trim()).filter(Boolean);
